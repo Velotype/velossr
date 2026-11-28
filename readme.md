@@ -63,6 +63,17 @@ This also makes JSON safe to embed, whatever its strings contain:
 
 A `DynamicServerComponent` inside a `<script>` or `<style>` has its text escaped the same way, so it can write per-request data. Elements, and the output of an `AsyncRenderObject` (which is escaped as HTML), cannot be placed inside a `<script>` or `<style>`: they are skipped, and an error is logged.
 
+### Adds a CSP nonce to `<script>` and `<style>`
+
+For a strict Content-Security-Policy (`script-src 'nonce-...'`), put the request's nonce on the render context as `csp_nonce`. Every `<script>` and `<style>` element in the page's TSX is then written with `nonce="..."`, unless it sets its own:
+
+```tsx
+renderServerVNode(<Page/>, request, {csp_nonce: nonce})
+// <script nonce="...">...</script>
+```
+
+A page prepared once with `prepareHTMLVNodeForRendering` still gets each render's own nonce. Markup written as `SafeText`, and text, never get one: only elements velossr makes are allowed, so nothing injected into a page can borrow the nonce. A value that isn't base64 or base64url is ignored.
+
 ### Writes raw HTML with `SafeText`
 
 `SafeText` is velossr's raw-HTML escape hatch - what other frameworks call `dangerouslySetInnerHTML`, `innerHTML` or unescaped output. A `SafeText` child is written exactly as given: no escaping as HTML text, and none of the `<script>` and `<style>` rules above either.

@@ -461,3 +461,35 @@ describe("Component output escaping", () => {
         assertEquals(await renderToString(<p><Raw/></p>), "<p><b>bold</b></p>")
     })
 })
+
+describe("CSP nonce on <script> and <style>", () => {
+    const NONCE = "rAnd0m+N0nce/Value12=="
+    it("puts the render context's csp_nonce on every <script> and <style> element", async () => {
+        const html = await renderToString(<div><script>go()</script><style>{"p{}"}</style><script src="/a.js" type="module"></script></div>, undefined, {csp_nonce: NONCE})
+        assertEquals(html, `<div><script nonce="${NONCE}">go()</script><style nonce="${NONCE}">p{}</style><script src="/a.js" type="module" nonce="${NONCE}"></script></div>`)
+    })
+    it("writes no nonce without one, and none that isn't a nonce's shape", async () => {
+        assertEquals(await renderToString(<script>go()</script>), "<script>go()</script>")
+        assertEquals(await renderToString(<script>go()</script>, undefined, {csp_nonce: `x" onload="evil()`}), "<script>go()</script>")
+    })
+    it("leaves an element's own nonce alone", async () => {
+        assertEquals(await renderToString(<script nonce="mine">go()</script>, undefined, {csp_nonce: NONCE}), `<script nonce="mine">go()</script>`)
+    })
+    it("gives each render of a page prepared once its own nonce", async () => {
+        const prepared = prepareHTMLVNodeForRendering(<html><head><script>go()</script></head></html>)
+        const a = decoder.decode(await renderServerVNode(prepared, new Request("http://localhost/"), {csp_nonce: "AAAAAAAAAAAAAAAAAAAAAA=="}).toArrayBuffer())
+        const b = decoder.decode(await renderServerVNode(prepared, new Request("http://localhost/"), {csp_nonce: "BBBBBBBBBBBBBBBBBBBBBB=="}).toArrayBuffer())
+        assertEquals(a, `<!DOCTYPE html><html><head><script nonce="AAAAAAAAAAAAAAAAAAAAAA==">go()</script></head></html>`)
+        assertEquals(b, `<!DOCTYPE html><html><head><script nonce="BBBBBBBBBBBBBBBBBBBBBB==">go()</script></head></html>`)
+    })
+    it("never puts a nonce on markup written as SafeText or text - only on elements velossr makes", async () => {
+        const html = await renderToString(<div>{new SafeText("<script>raw()</script>")}{"<script>text()</script>"}</div>, undefined, {csp_nonce: NONCE})
+        assertEquals(html, "<div><script>raw()</script>&lt;script>text()&lt;/script></div>")
+    })
+    it("reaches a DynamicServerComponent's output too", async () => {
+        class Late extends DynamicServerComponent<EmptyAttrs> {
+            override render() {return <script>late()</script>}
+        }
+        assertEquals(await renderToString(<div><Late/></div>, undefined, {csp_nonce: NONCE}), `<div><script nonce="${NONCE}">late()</script></div>`)
+    })
+})
