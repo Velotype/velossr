@@ -178,8 +178,24 @@ export type RenderedVNodeElement = Uint8Array | AsyncRenderedVNodeElement
 /** Rendered VNodes that are ready for processing into a Response */
 export type RenderedVNode = RenderedVNodeElement | RenderedVNode[]
 
+/**
+ * Where a `<script>` or `<style>` element's nonce goes, filled in as it renders: ` nonce="..."` from
+ * the render context's `csp_nonce`, or nothing. Kept as a slot so a page prepared once still gets
+ * each request's own nonce.
+ */
+export class NonceSlot {}
+const NONCE_SLOT = new NonceSlot()
+
+/** A nonce as CSP writes one (base64 or base64url), so nothing else is ever written into the tag */
+const NONCE_PATTERN = /^[A-Za-z0-9+/_-]+={0,2}$/
+
+function nonceAttribute(context: any): string {
+    const nonce = context?.csp_nonce
+    return typeof nonce === "string" && NONCE_PATTERN.test(nonce) ? ` nonce="${nonce}"` : ""
+}
+
 /** A ServerVNode that has been compacted and prepared for rendering */
-export type PreparedServerVNodeElement = DynamicVNodeElement | AsyncRenderedVNodeElement | Uint8Array
+export type PreparedServerVNodeElement = DynamicVNodeElement | AsyncRenderedVNodeElement | Uint8Array | NonceSlot
 
 /** A ServerVNode that has been compacted and prepared for rendering */
 export type PreparedServerVNode = PreparedServerVNodeElement[]
@@ -227,7 +243,7 @@ export function prepareVNodeForRendering(node: ServerVNode): PreparedServerVNode
             nextString += node.text
         } else if (node instanceof ComponentText) {
             nextString += escapeHtmlText(node.text)
-        } else if (node instanceof DynamicVNodeElement || node instanceof Uint8Array) {
+        } else if (node instanceof DynamicVNodeElement || node instanceof Uint8Array || node instanceof NonceSlot) {
             if (nextString != "") {
                 output.push(encoder.encode(nextString))
                 nextString = ""
@@ -292,6 +308,9 @@ function renderServerVNodeIn(node: ServerVNode | PreparedServerVNode, request: R
             }
         } else if (node instanceof SafeText) {
             output.push(encoder.encode(node.text))
+        } else if (node instanceof NonceSlot) {
+            const attribute = nonceAttribute(context)
+            if (attribute) {output.push(encoder.encode(attribute))}
         } else if (node instanceof AsyncRenderedVNodeElement && inRawText) {
             skipInRawText(node)
         } else if (node instanceof AsyncRenderedVNodeElement || node instanceof Uint8Array) {
@@ -698,7 +717,9 @@ export class HTMLElement {
         } else if (this.tag == "style" || this.tag == "script") {
             const escapedChildren: PreparedServerVNode = []
             escapeChildren(escapedChildren, this.children, this.tag == "script" ? escapeScriptText : escapeStyleText)
-            const output: PreparedServerVNode = [encoder.encode(`<${this.tag}${Array.from(attributes.entries()).map(attributeKeyConstructor).join("")}>`)]
+            // The render context's CSP nonce, unless the element names its own
+            const opening = `<${this.tag}${Array.from(attributes.entries()).map(attributeKeyConstructor).join("")}`
+            const output: PreparedServerVNode = attributes.has("nonce") ? [encoder.encode(`${opening}>`)] : [encoder.encode(opening), NONCE_SLOT, encoder.encode(">")]
             for (const child of escapedChildren) {
                 output.push(child)
             }
