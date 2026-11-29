@@ -4,7 +4,7 @@ Changes in each version of `@velotype/velossr` published to [JSR](https://jsr.io
 
 **Breaking** marks a change that can require updates to code that uses velossr.
 
-## Next
+## 0.0.12 — 2026-11-28
 
 - New: a CSP nonce. When the render context has a `csp_nonce` string, every `<script>` and `<style>` element velossr writes gets `nonce="..."`, unless the element sets its own. A page prepared once gets each render's own nonce. Markup written as `SafeText` and escaped text never get one, so only elements in the page's own TSX are allowed by the nonce. A value that isn't base64 or base64url is ignored.
 
